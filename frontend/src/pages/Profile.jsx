@@ -1,49 +1,34 @@
 import { useAuth } from '../AuthContext'
+import { initials } from '../initials'
 
 export default function Profile() {
   const { user } = useAuth()
-
-  if (!user) return null
+  const p = user.profile || {}
+  const rows = [
+    ['Full name', user.full_name],
+    [user.role === 'student' ? 'Registration number' : user.role === 'supervisor' ? 'Staff number' : 'Admin ID', user.reg_no],
+    ['Email', user.email],
+    ['Role', user.role],
+    ...(p.programme ? [['Programme', p.programme]] : []),
+    ...(p.department ? [['Department', p.department]] : []),
+  ]
 
   return (
-    <div className="card narrow-page">
-      <h2 className="page-title">My profile</h2>
-
-      <div className="profile-header">
-        <div className="avatar large">
-          {user.full_name?.charAt(0)?.toUpperCase() || 'U'}
-        </div>
-
+    <div className="card">
+      <div className="profile-head">
+        <span className="avatar big">{initials(user.full_name)}</span>
         <div>
-          <h3>{user.full_name}</h3>
-          <p className="muted">{user.role}</p>
+          <h2>{user.full_name}</h2>
+          <span className="muted">{user.role}</span>
         </div>
       </div>
-
-      <dl className="profile-details">
-        <dt>Registration number</dt>
-        <dd>{user.reg_no}</dd>
-
-        <dt>Email</dt>
-        <dd>{user.email}</dd>
-
-        <dt>Role</dt>
-        <dd>{user.role}</dd>
-
-        {user.profile?.programme && (
-          <>
-            <dt>Programme</dt>
-            <dd>{user.profile.programme}</dd>
-          </>
-        )}
-
-        {user.profile?.department && (
-          <>
-            <dt>Department</dt>
-            <dd>{user.profile.department}</dd>
-          </>
-        )}
-      </dl>
+      <table className="info">
+        <tbody>
+          {rows.map(([k, v]) => (
+            <tr key={k}><th>{k}</th><td>{v}</td></tr>
+          ))}
+        </tbody>
+      </table>
     </div>
   )
 }

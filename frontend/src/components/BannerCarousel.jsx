@@ -11,7 +11,7 @@ const SLIDES = [
   { src: banner4, alt: 'Step 4: your project on your phone' },
 ]
 
-export default function BannerCarousel() {
+export default function BannerCarousel({ tall = false }) {
   const [index, setIndex] = useState(0)
   const [paused, setPaused] = useState(false)
 
@@ -25,12 +25,15 @@ export default function BannerCarousel() {
   const go = (n) => setIndex((n + SLIDES.length) % SLIDES.length)
 
   return (
-    <div className="carousel"
+    <div className={tall ? 'carousel tall' : 'carousel'}
          onMouseEnter={() => setPaused(true)}
          onMouseLeave={() => setPaused(false)}>
       <div className="carousel-track" style={{ transform: `translateX(-${index * 100}%)` }}>
         {SLIDES.map((s) => (
-          <img key={s.src} src={s.src} alt={s.alt} className="carousel-img" />
+          <div className="slide" key={s.src}>
+            <img src={s.src} alt="" aria-hidden="true" className="slide-bg" />
+            <img src={s.src} alt={s.alt} className="slide-fg" />
+          </div>
         ))}
       </div>
       <button type="button" className="arrow left" onClick={() => go(index - 1)}

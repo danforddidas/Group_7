@@ -1,6 +1,7 @@
 import { NavLink } from 'react-router-dom'
 import { useAuth } from '../AuthContext'
 import { useSettings } from '../SettingsContext'
+import { initials } from '../initials'
 import logo from '../assets/aru-logo.jpg'
 
 const ADMIN_SITE = (import.meta.env.VITE_API_URL || 'http://localhost:8000/api')
@@ -18,6 +19,14 @@ export default function Sidebar({ open, unread, onLogout }) {
         <div>
           <b>SPR</b>
           <span>Ardhi University</span>
+        </div>
+      </div>
+
+      <div className="side-user">
+        <span className="avatar">{initials(user.full_name)}</span>
+        <div>
+          <b>{user.full_name}</b>
+          <small>{user.role}</small>
         </div>
       </div>
 

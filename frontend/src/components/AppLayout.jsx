@@ -4,6 +4,7 @@ import api from '../api'
 import { useAuth } from '../AuthContext'
 import { buildUpdates, countNew, loadStudentData } from '../studentUpdates'
 import Sidebar from './Sidebar'
+import { initials } from '../initials'
 
 const WIDE = 900
 
@@ -59,7 +60,7 @@ export default function AppLayout() {
               </Link>
             )}
             <Link to="/profile" className="me">
-              <span className="avatar">{user.full_name.charAt(0).toUpperCase()}</span>
+              <span className="avatar">{initials(user.full_name)}</span>
               <span className="me-text">{user.full_name}<small>{user.role}</small></span>
             </Link>
           </div>
