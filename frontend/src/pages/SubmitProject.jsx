@@ -31,6 +31,7 @@ export default function SubmitProject() {
   const [sup1, setSup1] = useState('')
   const [sup2, setSup2] = useState('')
   const [allSupervisors, setAllSupervisors] = useState(false)
+  const [files, setFiles] = useState([])               // attachments: documents, zip, pictures
 
   const [errors, setErrors] = useState([])
   const [busy, setBusy] = useState(false)
@@ -85,7 +86,19 @@ export default function SubmitProject() {
         supervisor_ids: [sup1, sup2].filter(Boolean).map(Number),
         technology_ids: techIds,
       })
-      navigate(`/projects/${data.project_id}`, { state: { justSubmitted: true } })
+      // upload the attachments one by one (the project already exists now)
+      const failed = []
+      for (const f of files) {
+        try {
+          const fd = new FormData()
+          fd.append('title', f.name.replace(/\.[^.]+$/, '').slice(0, 150))
+          fd.append('file', f)
+          await api.post(`/projects/${data.project_id}/documents/`, fd)
+        } catch (err) {
+          failed.push(`${f.name}: ${errorLines(err).join(' ')}`)
+        }
+      }
+      navigate(`/projects/${data.project_id}`, { state: { justSubmitted: true, failed } })
     } catch (err) {
       setErrors(errorLines(err))
     } finally {
@@ -216,6 +229,24 @@ export default function SubmitProject() {
             {' '}Show supervisors from all departments
           </label>
           <p className="muted">Both supervisors are notified as soon as you submit.</p>
+        </div>
+
+        <div className="full">
+          <label>Attachments (report, zip of source code, pictures)</label>
+          <input type="file" multiple
+                 accept=".pdf,.doc,.docx,.ppt,.pptx,.xls,.xlsx,.txt,.zip,.png,.jpg,.jpeg"
+                 onChange={(e) => setFiles(Array.from(e.target.files))} />
+          <p className="muted">
+            Optional. Allowed: PDF, Word, PowerPoint, Excel, TXT, ZIP, PNG, JPG. Maximum 20 MB each.
+            You can also add more later in the project's Documents tab.
+          </p>
+          {files.length > 0 && (
+            <ul className="plain">
+              {files.map((f) => (
+                <li key={f.name + f.size}>{f.name} <span className="muted">({(f.size / 1048576).toFixed(1)} MB)</span></li>
+              ))}
+            </ul>
+          )}
         </div>
 
         <div className="full">

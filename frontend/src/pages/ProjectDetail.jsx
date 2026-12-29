@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { Link, useParams } from 'react-router-dom'
+import { Link, useLocation, useParams } from 'react-router-dom'
 import api, { errorLines } from '../api'
 import { useAuth } from '../AuthContext'
 import DocumentsPanel from '../components/DocumentsPanel'
@@ -9,6 +9,7 @@ import StatusBadge from '../components/StatusBadge'
 export default function ProjectDetail() {
   const { id } = useParams()
   const { user } = useAuth()
+  const failed = useLocation().state?.failed ?? []
   const [project, setProject] = useState(null)
   const [error, setError] = useState('')
   const [tab, setTab] = useState('documents')
@@ -29,6 +30,13 @@ export default function ProjectDetail() {
   return (
     <div>
       <p><Link to="/projects">&laquo; All projects</Link></p>
+      {failed.length > 0 && (
+        <div className="error">
+          Project saved, but these attachments were not uploaded:
+          <ul className="plain">{failed.map((m) => (<li key={m}>{m}</li>))}</ul>
+          Add them again in the Documents tab below.
+        </div>
+      )}
       <div className="card">
         <div className="pc-head">
           <h2 style={{ margin: 0 }}>{project.title}</h2>
