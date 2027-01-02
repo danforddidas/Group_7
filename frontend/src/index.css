@@ -57,6 +57,7 @@ label { display: block; margin: 12px 0 4px; font-weight: bold; font-size: 14px; 
 label.inline { font-weight: normal; }
 input, select, textarea { width: 100%; padding: 9px; border: 1px solid var(--line); border-radius: 5px;
                           font-size: 15px; background: var(--card); color: var(--ink); }
+textarea { font-family: inherit; resize: vertical; }
 input[type='radio'], input[type='checkbox'] { width: auto; }
 input:focus, select:focus { outline: 2px solid var(--aru-orange); border-color: var(--aru-orange); }
 button, .btn { margin-top: 16px; padding: 10px 18px; background: var(--aru-blue); color: #fff; border: none;
@@ -158,6 +159,10 @@ button.danger { background: #b71c1c; }
 .pc-title { font-weight: bold; font-size: 17px; text-decoration: none; }
 .tag { display: inline-block; background: var(--ok-bg); color: var(--ok-ink); border: 1px solid var(--aru-green);
        border-radius: 12px; padding: 1px 9px; font-size: 12px; margin: 4px 4px 0 0; }
+.tag-solo { background: var(--card); color: var(--muted); border-color: var(--line); }
+.target-list { max-height: 280px; overflow-y: auto; border: 1px solid var(--line); border-radius: 5px; padding: 8px; }
+.target-option { display: flex; align-items: flex-start; gap: 8px; padding: 8px 4px; font-weight: normal; }
+.target-option input { margin-top: 4px; }
 .status { display: inline-block; border-radius: 12px; padding: 2px 10px; font-size: 12px; font-weight: bold;
           background: #dbe9f6; color: #05589A; margin-left: 6px; }
 .status-approved, .status-assessed { background: #e3ecc4; color: #55601f; }
@@ -228,6 +233,7 @@ button.danger { background: #b71c1c; }
 .notes { list-style: none; padding: 0; margin: 0; }
 .note { padding: 12px; border-bottom: 1px solid var(--line); }
 .note.unread { background: var(--unread); border-left: 4px solid var(--aru-orange); }
+.badge-alert { background: #c62828; color: #fff; }
 
 /* ===== moving banners ===== */
 .carousel { position: relative; overflow: hidden; border-radius: 8px; aspect-ratio: 5 / 2; max-height: 340px;
@@ -269,3 +275,17 @@ button.danger { background: #b71c1c; }
   .suggest { right: 0; }
   .searchbox { flex-direction: column; }
 }
+
+#replace-with-id,
+.replace-with-class {
+  display: none !important;
+}
+
+/* ===== announcements ===== */
+.target-list { list-style: none; padding: 0; margin: 8px 0; max-height: 280px; overflow-y: auto;
+               border: 1px solid var(--line); border-radius: 8px; }
+.target-list li { padding: 8px 12px; border-bottom: 1px solid var(--line); }
+.target-list li:last-child { border-bottom: none; }
+.target-list label { margin: 0; font-weight: normal; }
+.tag-solo { background: var(--hover); color: var(--link); border-color: var(--aru-blue); }
+textarea { font-family: inherit; resize: vertical; }

@@ -7,7 +7,7 @@ import logo from '../assets/aru-logo.jpg'
 const ADMIN_SITE = (import.meta.env.VITE_API_URL || 'http://localhost:8000/api')
   .replace(/\/api\/?$/, '') + '/admin/'
 
-export default function Sidebar({ open, unread, onLogout }) {
+export default function Sidebar({ open, unread, announceUnread = 0, onLogout }) {
   const { user } = useAuth()
   const { t } = useSettings()
   const link = ({ isActive }) => (isActive ? 'side-link active' : 'side-link')
@@ -43,6 +43,10 @@ export default function Sidebar({ open, unread, onLogout }) {
       {user.role === 'supervisor' && (
         <NavLink to="/supervised" className={link}><i>&#128101;</i>{t('nav.supervised')}</NavLink>
       )}
+      <NavLink to="/announcements" className={link}>
+        <i>&#128227;</i>{t('nav.announcements')}
+        {announceUnread > 0 && <span className="badge">{announceUnread}</span>}
+      </NavLink>
       <NavLink to="/downloads" className={link}><i>&#11015;</i>{t('nav.downloads')}</NavLink>
 
       <p className="side-title">{t('nav.account')}</p>

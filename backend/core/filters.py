@@ -14,5 +14,5 @@ class ProjectFilter(django_filters.FilterSet):
 
     class Meta:
         model = Project
-        fields = ['course', 'academic_year', 'status', 'is_group',
+        fields = ['programme', 'academic_year', 'status', 'is_group',
                   'technology', 'supervisor']

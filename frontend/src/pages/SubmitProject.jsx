@@ -1,6 +1,8 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
 import api, { errorLines } from '../api'
+import { useAuth } from '../AuthContext'
+import MySupervisors from '../components/MySupervisors'
 
 const AREAS = ['Web Development', 'Mobile Apps', 'IoT', 'AI and Machine Learning',
   'Data Analytics', 'Networking', 'Cyber Security', 'Embedded Systems']
@@ -13,26 +15,25 @@ function currentYear() {
 
 export default function SubmitProject() {
   const navigate = useNavigate()
+  const { user } = useAuth()
+  const preselected = useRef(false)          // preselect only once, never fight the student
   const [existing, setExisting] = useState(null)       // the student's project, if any
   const [checking, setChecking] = useState(true)
   const [structure, setStructure] = useState([])
   const [technologies, setTechnologies] = useState([])
-  const [supervisors, setSupervisors] = useState([])
 
   const [schoolId, setSchoolId] = useState('')
   const [deptId, setDeptId] = useState('')
-  const [courseId, setCourseId] = useState('')
+  const [programmeId, setProgrammeId] = useState('')
   const [title, setTitle] = useState('')
   const [area, setArea] = useState('')
   const [year, setYear] = useState(currentYear())
   const [techIds, setTechIds] = useState([])
   const [isGroup, setIsGroup] = useState(false)
   const [members, setMembers] = useState([''])
-  const [sup1, setSup1] = useState('')
-  const [sup2, setSup2] = useState('')
-  const [allSupervisors, setAllSupervisors] = useState(false)
   const [files, setFiles] = useState([])               // attachments: documents, zip, pictures
 
+  const [loadError, setLoadError] = useState('')
   const [errors, setErrors] = useState([])
   const [busy, setBusy] = useState(false)
 
@@ -41,9 +42,9 @@ export default function SubmitProject() {
       .then((r) => setExisting(r.data))
       .catch(() => setExisting(null))
       .finally(() => setChecking(false))
-    api.get('/structure/').then((r) => setStructure(r.data)).catch(() => {})
+    api.get('/structure/').then((r) => setStructure(r.data))
+      .catch((err) => setLoadError('Could not load schools and programmes: ' + errorLines(err).join(' ')))
     api.get('/technologies/').then((r) => setTechnologies(r.data.results ?? r.data)).catch(() => {})
-    api.get('/supervisors/').then((r) => setSupervisors(r.data.results ?? r.data)).catch(() => {})
   }, [])
 
   const departments = useMemo(
@@ -51,15 +52,23 @@ export default function SubmitProject() {
     [structure, schoolId]
   )
   const department = departments.find((d) => String(d.department_id) === deptId)
-  const courses = useMemo(
-    () => (department ? department.programmes.flatMap((p) => p.courses) : []),
-    [department]
-  )
-  const visibleSupervisors = useMemo(() => {
-    if (allSupervisors || !department) return supervisors
-    const same = supervisors.filter((s) => s.department === department.name)
-    return same.length ? same : supervisors
-  }, [supervisors, department, allSupervisors])
+  const programmes = department ? department.programmes : []
+  // preselect the programme the student chose at registration (they can change it)
+  useEffect(() => {
+    if (preselected.current || structure.length === 0) return
+    const mine = user.profile?.programme_id
+    for (const sc of structure) {
+      for (const d of sc.departments) {
+        if (d.programmes.some((p) => p.programme_id === mine)) {
+          setSchoolId(String(sc.school_id))
+          setDeptId(String(d.department_id))
+          setProgrammeId(String(mine))
+          preselected.current = true
+          return
+        }
+      }
+    }
+  }, [structure, user])
 
   function toggleTech(id) {
     setTechIds((ids) => (ids.includes(id) ? ids.filter((x) => x !== id) : [...ids, id]))
@@ -72,18 +81,13 @@ export default function SubmitProject() {
   async function handleSubmit(e) {
     e.preventDefault()
     setErrors([])
-    if (sup1 && sup1 === sup2) {
-      setErrors(['Choose two different supervisors.'])
-      return
-    }
     setBusy(true)
     try {
       const { data } = await api.post('/projects/', {
         title, area, academic_year: year,
-        course: Number(courseId),
+        programme: Number(programmeId),
         is_group: isGroup,
         member_reg_nos: isGroup ? members.map((m) => m.trim()).filter(Boolean) : [],
-        supervisor_ids: [sup1, sup2].filter(Boolean).map(Number),
         technology_ids: techIds,
       })
       // upload the attachments one by one (the project already exists now)
@@ -121,12 +125,13 @@ export default function SubmitProject() {
     <div>
       <h2 className="page-title">Submit your project</h2>
       <form className="card form-grid" onSubmit={handleSubmit}>
+        {loadError && <p className="error full">{loadError}</p>}
         {errors.map((m, i) => (<p className="error full" key={i}>{m}</p>))}
 
         <div>
           <label>School</label>
           <select value={schoolId} required
-                  onChange={(e) => { setSchoolId(e.target.value); setDeptId(''); setCourseId('') }}>
+                  onChange={(e) => { setSchoolId(e.target.value); setDeptId(''); setProgrammeId('') }}>
             <option value="">-- choose school --</option>
             {structure.map((s) => (<option key={s.school_id} value={s.school_id}>{s.name}</option>))}
           </select>
@@ -134,17 +139,23 @@ export default function SubmitProject() {
         <div>
           <label>Department</label>
           <select value={deptId} required disabled={!schoolId}
-                  onChange={(e) => { setDeptId(e.target.value); setCourseId('') }}>
+                  onChange={(e) => { setDeptId(e.target.value); setProgrammeId('') }}>
             <option value="">-- choose department --</option>
             {departments.map((d) => (<option key={d.department_id} value={d.department_id}>{d.name}</option>))}
           </select>
+          {schoolId && departments.length === 0 && (
+            <p className="muted">This school has no departments yet. Ask the admin to add one.</p>
+          )}
         </div>
         <div className="full">
-          <label>Course</label>
-          <select value={courseId} required disabled={!deptId} onChange={(e) => setCourseId(e.target.value)}>
-            <option value="">-- choose course --</option>
-            {courses.map((c) => (<option key={c.course_id} value={c.course_id}>{c.code} {c.title}</option>))}
+          <label>Programme</label>
+          <select value={programmeId} required disabled={!deptId} onChange={(e) => setProgrammeId(e.target.value)}>
+            <option value="">-- choose programme --</option>
+            {programmes.map((p) => (<option key={p.programme_id} value={p.programme_id}>{p.name}</option>))}
           </select>
+          {deptId && programmes.length === 0 && (
+            <p className="muted">This department has no programmes yet. Ask the admin to add one.</p>
+          )}
         </div>
 
         <div className="full">
@@ -191,10 +202,11 @@ export default function SubmitProject() {
             <label>Other group members (registration numbers)</label>
             <p className="muted">
               You are added as the leader. Every member must already be registered. Their names
-              appear on the project automatically.
+              appear on the project automatically, and each member is notified that you added them.
+              The group gets its own unique group number (like GRP-2026-0001).
             </p>
             {members.map((m, i) => (
-              <input key={i} value={m} placeholder="e.g. 2022-04-00102" className="member-input"
+              <input key={i} value={m} placeholder="e.g. 4565/T.2023" className="member-input"
                      onChange={(e) => setMember(i, e.target.value)} />
             ))}
             {members.length < 4 && (
@@ -205,30 +217,9 @@ export default function SubmitProject() {
           </div>
         )}
 
-        <div>
-          <label>Supervisor 1</label>
-          <select value={sup1} required onChange={(e) => setSup1(e.target.value)}>
-            <option value="">-- choose --</option>
-            {visibleSupervisors.map((s) => (
-              <option key={s.supervisor_id} value={s.supervisor_id}>{s.full_name} ({s.department})</option>
-            ))}
-          </select>
-        </div>
-        <div>
-          <label>Supervisor 2</label>
-          <select value={sup2} onChange={(e) => setSup2(e.target.value)}>
-            <option value="">-- choose --</option>
-            {visibleSupervisors.map((s) => (
-              <option key={s.supervisor_id} value={s.supervisor_id}>{s.full_name} ({s.department})</option>
-            ))}
-          </select>
-        </div>
         <div className="full">
-          <label className="inline">
-            <input type="checkbox" checked={allSupervisors} onChange={(e) => setAllSupervisors(e.target.checked)} />
-            {' '}Show supervisors from all departments
-          </label>
-          <p className="muted">Both supervisors are notified as soon as you submit.</p>
+          <MySupervisors title="Your supervisors (assigned automatically from your school)" />
+          <p className="muted">You do not choose them. Both are notified as soon as you submit.</p>
         </div>
 
         <div className="full">

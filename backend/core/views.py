@@ -91,7 +91,7 @@ class TechnologyViewSet(viewsets.ModelViewSet):
 def project_queryset():
     """All projects with their related rows loaded in a few queries (fast)."""
     return (Project.objects
-            .select_related('course')
+            .select_related('programme')
             .prefetch_related('members__student__user',
                               'project_technologies__technology',
                               'project_supervisors__supervisor__user',
@@ -113,7 +113,7 @@ class ProjectListCreateView(generics.ListCreateAPIView):
     permission_classes = [IsStudentOrReadOnly]
     pagination_class = ProjectPagination
     filterset_class = ProjectFilter
-    search_fields = ['title', 'area', 'course__title', 'course__code',
+    search_fields = ['title', 'area', 'programme__name',
                      'project_technologies__technology__name',
                      'project_supervisors__supervisor__user__first_name',
                      'project_supervisors__supervisor__user__last_name']
@@ -137,7 +137,7 @@ class ProjectListCreateView(generics.ListCreateAPIView):
 class ProjectDetailView(generics.RetrieveAPIView):
     """GET /api/projects/5/  full details with members and supervisor contacts."""
     serializer_class = ProjectDetailSerializer
-    permission_classes = [IsAuthenticated]
+    permission_classes = [AllowAny]
 
     def get_queryset(self):
         return project_queryset()
@@ -161,7 +161,7 @@ class SupervisorListView(generics.ListAPIView):
     queryset = (Supervisor.objects.select_related('user', 'department')
                 .order_by('user__first_name', 'user__last_name'))
     serializer_class = SupervisorBriefSerializer
-    permission_classes = [IsAuthenticated]
+    permission_classes = [AllowAny]
 
 
 # ---------- Supervisor notifications ----------
@@ -190,6 +190,87 @@ class NotificationReadView(APIView):
             return Response({'detail': 'Notification not found.'},
                             status=status.HTTP_404_NOT_FOUND)
         return Response({'detail': 'Marked as read.'})
+
+
+class AnnouncementView(APIView):
+    """Project-scoped announcements, visible only to that project's members/supervisors."""
+    permission_classes = [IsAuthenticated]
+
+    def get(self, request):
+        if request.user.role == 'student' and hasattr(request.user, 'student'):
+            project_ids = ProjectMember.objects.filter(
+                student=request.user.student
+            ).values_list('project_id', flat=True)
+            qs = Notification.objects.filter(
+                project_id__in=project_ids
+            )
+        elif request.user.role == 'supervisor' and hasattr(request.user, 'supervisor'):
+            qs = Notification.objects.filter(
+                supervisor=request.user.supervisor
+            )
+        elif request.user.role == 'admin':
+            qs = Notification.objects.all()
+        else:
+            qs = Notification.objects.none()
+
+        qs = qs.filter(
+            Q(message__startswith='[Announcement]') |
+            Q(message__startswith='[StudentNotice]')
+        ).select_related('project').order_by('-created_at', '-notification_id')
+
+        data = [{
+            'announcement_id': n.notification_id,
+            'project_id': n.project_id,
+            'project_title': n.project.title,
+            'message': n.message,
+            'is_read': n.is_read,
+            'created_at': n.created_at,
+        } for n in qs]
+        return Response(data)
+
+    def post(self, request):
+        if request.user.role not in ('supervisor', 'admin'):
+            return Response(
+                {'detail': 'Only supervisors and admins can publish announcements.'},
+                status=status.HTTP_403_FORBIDDEN,
+            )
+        project_id = request.data.get('project')
+        title = str(request.data.get('title', '')).strip()
+        message = str(request.data.get('message', '')).strip()
+        if not project_id:
+            return Response({'project': ['This field is required.']}, status=status.HTTP_400_BAD_REQUEST)
+        if not title or not message:
+            return Response(
+                {'detail': 'Both announcement title and message are required.'},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+
+        project = get_object_or_404(Project, pk=project_id)
+        links = project.project_supervisors.select_related('supervisor')
+        if request.user.role == 'supervisor':
+            allowed = any(
+                link.supervisor.user_id == request.user.user_id for link in links
+            )
+            if not allowed:
+                return Response(
+                    {'detail': 'You do not supervise this project.'},
+                    status=status.HTTP_403_FORBIDDEN,
+                )
+
+        created = []
+        for link in links:
+            created.append(Notification.objects.create(
+                supervisor=link.supervisor,
+                project=project,
+                message=f'[Announcement] {title}: {message}',
+            ))
+        if not created:
+            return Response(
+                {'detail': 'This project has no supervisors to receive the announcement.'},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+        return Response({'detail': 'Announcement published to the project members and supervisors.'},
+                        status=status.HTTP_201_CREATED)
 
 
 # =====================================================================
@@ -593,8 +674,14 @@ class SupervisedProjectsView(APIView):
         for p in projects:
             pending = (Submission.objects.filter(milestone__project=p)
                        .exclude(assessments__assessor=supervisor).count())
+            members = p.members.select_related('student__user').count()
             data.append({'project_id': p.pk, 'title': p.title, 'status': p.status,
-                         'academic_year': p.academic_year, 'pending_to_mark': pending})
+                         'academic_year': p.academic_year, 'pending_to_mark': pending,
+                         'is_group': p.is_group, 'member_count': members,
+                         'group_number': (
+                             f'GRP-{p.academic_year.split("/")[0]}-{p.project_id:04d}'
+                             if p.is_group else None
+                         )})
         return Response(data)
 
 
@@ -608,8 +695,8 @@ class QuickSearchThrottle(AnonRateThrottle):
 class QuickSearchView(APIView):
     """
     GET /api/search/quick/?q=hostel&by=issue        (no login needed)
-    by = issue | technology | course
-    Shows only safe facts about earlier projects: title, area, year, course, technologies.
+    by = issue | technology | programme
+    Shows only safe facts about earlier projects: title, area, year, programme, technologies.
     No student names, no supervisors, no files.
     """
     permission_classes = [AllowAny]
@@ -619,20 +706,20 @@ class QuickSearchView(APIView):
     def get(self, request):
         q = request.query_params.get('q', '').strip()
         by = request.query_params.get('by', 'issue')
-        if by not in ('issue', 'technology', 'course'):
-            return Response({'detail': 'by must be issue, technology or course.'}, status=400)
+        if by not in ('issue', 'technology', 'programme'):
+            return Response({'detail': 'by must be issue, technology or programme.'}, status=400)
         if len(q) < 2:
             return Response([])
 
         if by == 'technology':
             cond = Q(project_technologies__technology__name__icontains=q)
-        elif by == 'course':
-            cond = Q(course__title__icontains=q) | Q(course__code__icontains=q)
+        elif by == 'programme':
+            cond = Q(programme__name__icontains=q)
         else:
             cond = Q(title__icontains=q) | Q(area__icontains=q)
 
         projects = (Project.objects
-                    .select_related('course')
+                    .select_related('programme')
                     .prefetch_related('project_technologies__technology')
                     .filter(cond).exclude(status='Rejected')
                     .distinct().order_by('-created_at', '-project_id')[:6])
@@ -642,7 +729,7 @@ class QuickSearchView(APIView):
                 'title': p.title,
                 'area': p.area,
                 'academic_year': p.academic_year,
-                'course': p.course.code,
+                'programme': p.programme.name,
                 'technologies': [pt.technology.name for pt in p.project_technologies.all()],
             }
             for p in projects
@@ -654,7 +741,7 @@ class StructureView(APIView):
     GET /api/structure/   school > department > programme > course, in one answer.
     The submit-project form uses it for the School > Department > Course drop-downs.
     """
-    permission_classes = [IsAuthenticated]
+    permission_classes = [AllowAny]
 
     def get(self, request):
         schools = (School.objects

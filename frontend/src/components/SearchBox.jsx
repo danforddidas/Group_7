@@ -37,7 +37,7 @@ export default function SearchBox({ initial = '', onSearch }) {
     <form className="searchbox" onSubmit={submit} autoComplete="off">
       <input
         value={text}
-        placeholder="Search by title, area, technology, course or supervisor..."
+        placeholder="Search by title, area, technology, programme or supervisor..."
         onChange={(e) => { setText(e.target.value); setOpen(true) }}
         onFocus={() => setOpen(true)}
         onBlur={() => setTimeout(() => setOpen(false), 150)}

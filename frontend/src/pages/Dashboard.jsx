@@ -6,6 +6,7 @@ import { useSettings } from '../SettingsContext'
 import BannerCarousel from '../components/BannerCarousel'
 import ProjectCard from '../components/ProjectCard'
 import StatCard from '../components/StatCard'
+import MySupervisors from '../components/MySupervisors'
 import StatusBadge from '../components/StatusBadge'
 
 function StudentStats() {
@@ -29,7 +30,8 @@ function StudentStats() {
     return (
       <div className="card">
         <p>{t('dash.noProject')}</p>
-        <Link to="/projects/new" className="btn">{t('dash.submitNow')}</Link>
+        <MySupervisors />
+        <p><Link to="/projects/new" className="btn">{t('dash.submitNow')}</Link></p>
       </div>
     )
   }
@@ -43,7 +45,32 @@ function StudentStats() {
         <StatCard label={t('stat.submitted')} value={s ? s.submitted : '-'} color="green" />
         <StatCard label={t('stat.average')} value={s?.overall_average ?? '-'} color="blue" />
       </div>
-      <p><Link to={`/projects/${state.project.project_id}`}>Open my project &raquo;</Link></p>
+      <div className="card">
+        <h3>{state.project.is_group ? `My group ${state.project.group_no || ''}` : 'My project'}</h3>
+        <p><b>{state.project.title}</b></p>
+        <div className="two-col">
+          <div>
+            <h4>{state.project.is_group ? 'Group members' : 'Student'}</h4>
+            <ul className="plain">
+              {state.project.members.map((m) => (
+                <li key={m.reg_no}>
+                  {m.full_name} <span className="muted">{m.reg_no}</span>
+                  {m.is_leader && <span className="status status-approved">Leader</span>}
+                </li>
+              ))}
+            </ul>
+          </div>
+          <div>
+            <h4>Supervised by</h4>
+            <ul className="plain">
+              {state.project.supervisor_details.map((s) => (
+                <li key={s.supervisor_id}>{s.full_name} <span className="muted">{s.email}</span></li>
+              ))}
+            </ul>
+          </div>
+        </div>
+        <p><Link to={`/projects/${state.project.project_id}`}>Open my project &raquo;</Link></p>
+      </div>
     </>
   )
 }

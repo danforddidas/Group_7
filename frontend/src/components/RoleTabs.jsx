@@ -1,6 +1,6 @@
 export const ROLES = [
-  { key: 'student', label: 'Student', idLabel: 'Registration number', placeholder: '2022-04-00101' },
-  { key: 'supervisor', label: 'Supervisor', idLabel: 'Staff number', placeholder: 'STAFF-001' },
+  { key: 'student', label: 'Student', idLabel: 'Registration number', placeholder: '4564/T.2023' },
+  { key: 'supervisor', label: 'Supervisor', idLabel: 'Staff number', placeholder: `0001/${new Date().getFullYear()}` },
   { key: 'admin', label: 'Admin', idLabel: 'Admin ID', placeholder: 'ADMIN-001' },
 ]
 

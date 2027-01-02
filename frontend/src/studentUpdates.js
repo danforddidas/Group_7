@@ -21,6 +21,15 @@ export async function loadStudentData() {
   }
 }
 
+// Messages stored in the database: "you were added to group ...", new announcements
+export async function loadStudentNotes() {
+  try {
+    return (await api.get('/student/notifications/')).data
+  } catch {
+    return []
+  }
+}
+
 // Turn the progress data into a list of updates: new marks and deadline reminders
 export function buildUpdates(progress, user, seen = readSeen(user)) {
   if (!progress) return []

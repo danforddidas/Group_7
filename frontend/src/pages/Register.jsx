@@ -66,7 +66,11 @@ export default function Register() {
           ))}
           <form onSubmit={handleSubmit}>
             <label>Registration number</label>
-            <input name="reg_no" value={form.reg_no} onChange={change} required />
+            <input name="reg_no" value={form.reg_no} onChange={change}
+                   placeholder="4564/T.2023" required />
+            <p className="muted">
+              Format: number, then /T. and the year, for example 4564/T.2023
+            </p>
             <label>First name</label>
             <input name="first_name" value={form.first_name} onChange={change} required />
             <label>Last name</label>

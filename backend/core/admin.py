@@ -13,6 +13,10 @@ from .models import (
     Notification, Programme, Project, ProjectMember, ProjectSupervisor,
     ProjectTechnology, School, Student, Submission, Supervisor, Technology, User,
 )
+from .helpers import (
+    STUDENT_REG_HELP, is_valid_staff_no, is_valid_student_reg,
+    normalize_student_reg, staff_no_help,
+)
 
 # ---------- Page titles ----------
 admin.site.site_header = 'Student Project Repository - Administration'
@@ -175,6 +179,12 @@ class StudentCreateForm(PersonCreateForm):
         model = Student
         fields = ['programme']
 
+    def clean_reg_no(self):
+        value = normalize_student_reg(super().clean_reg_no())
+        if not is_valid_student_reg(value):
+            raise forms.ValidationError(STUDENT_REG_HELP)
+        return value
+
 
 class SupervisorCreateForm(PersonCreateForm):
     field_order = ['reg_no', 'first_name','last_name', 'email', 'password', 'department']
@@ -182,6 +192,12 @@ class SupervisorCreateForm(PersonCreateForm):
     class Meta:
         model = Supervisor
         fields = ['department']
+
+    def clean_reg_no(self):
+        value = super().clean_reg_no()
+        if not is_valid_staff_no(value):
+            raise forms.ValidationError(staff_no_help())
+        return value
 
 
 class PersonAdmin(SafeDBMixin, admin.ModelAdmin):
@@ -384,17 +400,35 @@ class ProjectAdminForm(forms.ModelForm):
 
     class Meta:
         model = Project
-        fields = ['title', 'area', 'academic_year', 'status', 'course', 'is_group']
+        fields = ['title', 'area', 'academic_year', 'status', 'programme', 'is_group']
+
+    def clean(self):
+        cleaned = super().clean()
+        title = cleaned.get('title')
+        academic_year = cleaned.get('academic_year')
+        if title and academic_year:
+            existing = Project.objects.filter(
+                title__iexact=title,
+                academic_year=academic_year,
+            )
+            if self.instance.pk:
+                existing = existing.exclude(pk=self.instance.pk)
+            if existing.exists():
+                self.add_error(
+                    'title',
+                    f'A project with this title already exists for academic year {academic_year}.',
+                )
+        return cleaned
 
 
 @admin.register(Project)
 class ProjectAdmin(SafeDBMixin, admin.ModelAdmin):
     form = ProjectAdminForm
-    list_display = ('project_id', 'title', 'area', 'academic_year', 'status', 'is_group', 'course')
-    list_filter = ('status', 'academic_year', 'is_group', 'course')
-    list_select_related = ('course',)
+    list_display = ('project_id', 'title', 'area', 'academic_year', 'status', 'is_group', 'programme')
+    list_filter = ('status', 'academic_year', 'is_group', 'programme')
+    list_select_related = ('programme',)
     search_fields = ('title', 'area')
-    autocomplete_fields = ('course',)
+    autocomplete_fields = ('programme',)
     inlines = [MemberInline, SupervisorInline, TechnologyInline, MilestoneInline, DocumentInline]
     actions = [mark_approved, mark_rejected, mark_ongoing, export_as_csv]
 
@@ -485,4 +519,50 @@ class NotificationAdmin(SafeDBMixin, admin.ModelAdmin):
     list_display = ('notification_id', 'supervisor', 'project', 'message', 'is_read', 'created_at')
     list_filter = ('is_read',)
     autocomplete_fields = ('supervisor', 'project')
+    
+    
+# ---------------- Announcements and student notifications (admin site) ----------------
+from .models import Announcement, AnnouncementTarget, StudentNotification
+
+
+class AnnouncementTargetInline(admin.TabularInline):
+    model = AnnouncementTarget
+    extra = 0
+    autocomplete_fields = []
+    raw_id_fields = ('project',)
+
+
+@admin.register(Announcement)
+class AnnouncementAdmin(admin.ModelAdmin):
+    list_display = ('title', 'supervisor', 'groups_sent', 'created_at')
+    search_fields = ('title', 'message', 'supervisor__user__first_name', 'supervisor__user__last_name')
+    list_filter = ('created_at',)
+    raw_id_fields = ('supervisor',)
+    inlines = [AnnouncementTargetInline]
+
+    @admin.display(description='Sent to (projects)')
+    def groups_sent(self, obj):
+        return obj.targets.count()
+
+
+@admin.register(StudentNotification)
+class StudentNotificationAdmin(admin.ModelAdmin):
+    list_display = ('student', 'kind', 'short_message', 'is_read', 'created_at')
+    list_filter = ('kind', 'is_read', 'created_at')
+    search_fields = ('message', 'student__user__first_name', 'student__user__last_name',
+                     'student__user__reg_no')
+    raw_id_fields = ('student', 'project', 'announcement')
+
+    @admin.display(description='Message')
+    def short_message(self, obj):
+        return obj.message[:80]
+    
+from .models import StudentSupervisor
+
+
+@admin.register(StudentSupervisor)
+class StudentSupervisorAdmin(admin.ModelAdmin):
+    list_display = ('student', 'supervisor', 'assigned_at')
+    search_fields = ('student__user__reg_no', 'student__user__first_name', 'student__user__last_name')
+    raw_id_fields = ('student', 'supervisor')
 # Register your models here.

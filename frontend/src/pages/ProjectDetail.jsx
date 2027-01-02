@@ -43,8 +43,8 @@ export default function ProjectDetail() {
           <StatusBadge status={project.status} />
         </div>
         <p className="muted">
-          {project.area} &middot; {project.academic_year} &middot; {project.course_code} {project.course_title}
-          &middot; {project.is_group ? 'Group project' : 'Individual project'}
+          {project.area} &middot; {project.academic_year} &middot; {project.programme_name}
+          &middot; {project.is_group ? `Group project ${project.group_no || ''}` : 'Individual project'}
         </p>
         <div>
           {project.technologies.map((t) => (<span className="tag" key={t}>{t}</span>))}
@@ -58,6 +58,9 @@ export default function ProjectDetail() {
                 <li key={m.reg_no}>
                   {m.full_name} <span className="muted">{m.reg_no}</span>
                   {m.is_leader && <span className="status status-approved">Leader</span>}
+                  {m.added_at && !m.is_leader && (
+                    <div className="muted">Added on {new Date(m.added_at).toLocaleDateString()}</div>
+                  )}
                 </li>
               ))}
             </ul>

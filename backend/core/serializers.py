@@ -1,3 +1,5 @@
+import re
+
 from django.contrib.auth.password_validation import validate_password
 from django.core.exceptions import ValidationError as DjangoValidationError
 from django.db import IntegrityError, transaction
@@ -8,6 +10,10 @@ from .models import (
     AccessLog, Assessment, Course, Document, Milestone, Notification, Programme,
     Project, ProjectMember, ProjectSupervisor, ProjectTechnology, Student,
     Submission, Supervisor, Technology, User,
+)
+from .helpers import (
+    STUDENT_REG_HELP, counts_text, is_valid_student_reg, next_group_no,
+    normalize_student_reg, notify_group_members, supervision_counts,
 )
 
 
@@ -38,6 +44,7 @@ class UserSerializer(serializers.ModelSerializer):
         if user.role == 'student' and hasattr(user, 'student'):
             return {
                 'student_id': user.student.student_id,
+                'programme_id': user.student.programme_id,
                 'programme': user.student.programme.name,
             }
         if user.role == 'supervisor' and hasattr(user, 'supervisor'):
@@ -60,7 +67,9 @@ class RegisterSerializer(serializers.Serializer):
 
     # --- duplicate checks ---
     def validate_reg_no(self, value):
-        value = value.strip()
+        value = normalize_student_reg(value)
+        if not is_valid_student_reg(value):
+            raise serializers.ValidationError(STUDENT_REG_HELP)
         if User.objects.filter(reg_no__iexact=value).exists():
             raise serializers.ValidationError('This registration number is already registered.')
         return value
@@ -101,7 +110,7 @@ class RegisterSerializer(serializers.Serializer):
                 password=validated_data['password'],
                 role='student',
             )
-            Student.objects.create(user=user, programme=programme)
+            student = Student.objects.create(user=user, programme=programme)
         except IntegrityError:
             # Last line of defence: MySQL UNIQUE rule (two requests at the same time)
             raise serializers.ValidationError(
@@ -154,16 +163,26 @@ class MemberSerializer(serializers.ModelSerializer):
     student_id = serializers.IntegerField(source='student.student_id', read_only=True)
     reg_no = serializers.CharField(source='student.user.reg_no', read_only=True)
     full_name = serializers.CharField(source='student.user.full_name', read_only=True)
+    group_number = serializers.SerializerMethodField()
+    project_title = serializers.CharField(source='project.title', read_only=True)
+    added_at = serializers.DateTimeField(read_only=True)
 
     class Meta:
         model = ProjectMember
-        fields = ['student_id', 'reg_no', 'full_name', 'is_leader']
+        fields = ['student_id', 'reg_no', 'full_name', 'is_leader',
+                  'group_number', 'project_title', 'added_at']
+
+    def get_group_number(self, member):
+        project = member.project
+        if not project.is_group:
+            return None
+        return project.group_no
 
 
 # ---------- Project: reading (search list + detail) ----------
 class ProjectListSerializer(serializers.ModelSerializer):
-    course_code = serializers.CharField(source='course.code', read_only=True)
-    course_title = serializers.CharField(source='course.title', read_only=True)
+    programme_name = serializers.CharField(source='programme.name', read_only=True)
+    group_number = serializers.SerializerMethodField()
     technologies = serializers.SerializerMethodField()
     supervisors = serializers.SerializerMethodField()
     member_count = serializers.SerializerMethodField()
@@ -172,8 +191,14 @@ class ProjectListSerializer(serializers.ModelSerializer):
         model = Project
         fields = [
             'project_id', 'title', 'area', 'academic_year', 'status', 'is_group',
-            'course_code', 'course_title', 'technologies', 'supervisors', 'member_count',
+            'programme_name', 'group_no', 'group_number', 'technologies',
+            'supervisors', 'member_count',
         ]
+
+    def get_group_number(self, project):
+        if not project.is_group:
+            return None
+        return project.group_no
 
     def get_technologies(self, project):
         return [pt.technology.name for pt in project.project_technologies.all()]
@@ -206,7 +231,7 @@ class ProjectCreateSerializer(serializers.Serializer):
         r'^\d{4}/\d{4}$', max_length=9,
         error_messages={'invalid': 'Use the format 2025/2026.'},
     )
-    course = serializers.PrimaryKeyRelatedField(queryset=Course.objects.all())
+    programme = serializers.PrimaryKeyRelatedField(queryset=Programme.objects.all())
     is_group = serializers.BooleanField(default=False)
     # reg numbers of the OTHER members (the person submitting becomes the leader)
     member_reg_nos = serializers.ListField(
@@ -229,7 +254,12 @@ class ProjectCreateSerializer(serializers.Serializer):
 
     # ----- field checks -----
     def validate_title(self, value):
-        return value.strip()
+        value = ' '.join(value.split())
+        if Project.objects.filter(title__iexact=value).exists():
+            raise serializers.ValidationError(
+                'A project with this title already exists. Choose a different title.'
+            )
+        return value
 
     def validate_supervisor_ids(self, ids):
         if len(set(ids)) != len(ids):
@@ -259,7 +289,11 @@ class ProjectCreateSerializer(serializers.Serializer):
                 'You are already a member of a project. A student can be in only one project.'
             )
 
-        reg_nos = [r.strip() for r in attrs.get('member_reg_nos', []) if r.strip()]
+        reg_nos = [
+            normalize_student_reg(reg)
+            for reg in attrs.get('member_reg_nos', [])
+            if reg.strip()
+        ]
         lowered = [r.lower() for r in reg_nos]
 
         if not attrs['is_group']:
@@ -268,74 +302,126 @@ class ProjectCreateSerializer(serializers.Serializer):
                     {'member_reg_nos': ['An individual project cannot have other members.']}
                 )
             attrs['members'] = []
-            return attrs
+            members = []
 
-        # group project
-        if not reg_nos:
-            raise serializers.ValidationError(
-                {'member_reg_nos': ['A group project needs at least one other member.']}
-            )
-        if len(set(lowered)) != len(lowered):
-            raise serializers.ValidationError(
-                {'member_reg_nos': ['A registration number was entered twice.']}
-            )
-        if leader.user.reg_no.lower() in lowered:
-            raise serializers.ValidationError(
-                {'member_reg_nos': ['Do not list yourself; you are added as the leader.']}
-            )
-        if len(reg_nos) + 1 > MAX_GROUP_SIZE:
-            raise serializers.ValidationError(
-                {'member_reg_nos': [f'A group can have at most {MAX_GROUP_SIZE} students.']}
-            )
+        else:
+            if not reg_nos:
+                raise serializers.ValidationError(
+                    {'member_reg_nos': ['A group project needs at least one other member.']}
+                )
+            if len(set(lowered)) != len(lowered):
+                raise serializers.ValidationError(
+                    {'member_reg_nos': ['A registration number was entered twice.']}
+                )
+            if leader.user.reg_no.lower() in lowered:
+                raise serializers.ValidationError(
+                    {'member_reg_nos': ['Do not list yourself; you are added as the leader.']}
+                )
+            if len(reg_nos) + 1 > MAX_GROUP_SIZE:
+                raise serializers.ValidationError(
+                    {'member_reg_nos': [f'A group can have at most {MAX_GROUP_SIZE} students.']}
+                )
 
-        members, problems = [], []
-        for reg in reg_nos:
-            student = (Student.objects.select_related('user')
-                       .filter(user__reg_no__iexact=reg).first())
-            if student is None:
-                problems.append(f'{reg}: not registered in the system.')
-            elif ProjectMember.objects.filter(student=student).exists():
-                problems.append(f'{reg}: already belongs to another project.')
-            else:
-                members.append(student)
-        if problems:
-            raise serializers.ValidationError({'member_reg_nos': problems})
+            members, problems = [], []
+            for reg in reg_nos:
+                student = (Student.objects.select_related('user')
+                           .filter(user__reg_no__iexact=reg).first())
+                if student is None:
+                    problems.append(f'{reg}: not registered in the system.')
+                elif ProjectMember.objects.filter(student=student).exists():
+                    problems.append(f'{reg}: already belongs to another project.')
+                else:
+                    members.append(student)
+            if problems:
+                raise serializers.ValidationError({'member_reg_nos': problems})
 
-        attrs['members'] = members
+            attrs['members'] = members
+
+        supervisors = list(Supervisor.objects.filter(pk__in=attrs['supervisor_ids']))
+        member_count = 1 + len(members)
+        capacity_errors = []
+        for supervisor in supervisors:
+            counts = supervision_counts(supervisor)
+            if counts['students'] + member_count > 5:
+                capacity_errors.append(
+                    f'{supervisor.user.full_name} currently supervises {counts_text(counts)} '
+                    'A supervisor can supervise at most 5 students.'
+                )
+        if capacity_errors:
+            raise serializers.ValidationError({'supervisor_ids': capacity_errors})
         return attrs
 
     # ----- save everything or nothing -----
-    @transaction.atomic
     def create(self, validated):
         leader = self._leader()
-        try:
-            project = Project.objects.create(
-                title=validated['title'],
-                area=validated['area'],
-                academic_year=validated['academic_year'],
-                course=validated['course'],
-                is_group=validated['is_group'],
-            )
-            ProjectMember.objects.create(project=project, student=leader, is_leader=True)
-            for student in validated['members']:
-                ProjectMember.objects.create(project=project, student=student)
+        supervisors = list(
+            Supervisor.objects.filter(pk__in=validated['supervisor_ids'])
+        )
+        for attempt in range(5):
+            try:
+                with transaction.atomic():
+                    group_no = (
+                        next_group_no(validated['academic_year'])
+                        if validated['is_group'] else None
+                    )
+                    project = Project.objects.create(
+                        title=validated['title'],
+                        area=validated['area'],
+                        academic_year=validated['academic_year'],
+                        programme=validated['programme'],
+                        is_group=validated['is_group'],
+                        group_no=group_no,
+                    )
+                    ProjectMember.objects.create(project=project, student=leader, is_leader=True)
+                    for student in validated['members']:
+                        ProjectMember.objects.create(project=project, student=student)
 
-            supervisors = list(Supervisor.objects.filter(pk__in=validated['supervisor_ids']))
-            for sup in supervisors:
-                ProjectSupervisor.objects.create(project=project, supervisor=sup)
-                Notification.objects.create(
-                    supervisor=sup, project=project,
-                    message=f'New project submitted: {project.title} '
-                            f'(leader {leader.user.full_name}).',
+                    for supervisor in supervisors:
+                        ProjectSupervisor.objects.create(project=project, supervisor=supervisor)
+                        counts = supervision_counts(supervisor)
+                        project_label = (
+                            f'group {project.group_no}' if project.is_group
+                            else 'individual project'
+                        )
+                        prefix = f'New {project_label} submitted: '
+                        suffix = (
+                            f' (leader {leader.user.full_name}). You now supervise '
+                            f'{counts_text(counts)}'
+                        )
+                        title = validated['title']
+                        available = 255 - len(prefix) - len(suffix)
+                        if len(title) > available:
+                            title = title[:max(0, available - 3)] + '...'
+                        Notification.objects.create(
+                            supervisor=supervisor,
+                            project=project,
+                            message=f'{prefix}{title}{suffix}',
+                        )
+                    for tech_id in validated['technology_ids']:
+                        ProjectTechnology.objects.create(
+                            project=project, technology_id=tech_id,
+                        )
+                    notify_group_members(project, leader, validated['members'], supervisors)
+                return project
+            except IntegrityError as error:
+                message = str(error).lower()
+                if 'uq_project_title' in message:
+                    raise serializers.ValidationError({
+                        'title': [
+                            'A project with this title already exists. Choose a different title.'
+                        ]
+                    })
+                if validated['is_group'] and (
+                    'uq_project_group_no' in message or 'group_no' in message
+                ):
+                    if attempt < 4:
+                        continue
+                    raise serializers.ValidationError(
+                        'Could not allocate a unique group number. Please try again.'
+                    )
+                raise serializers.ValidationError(
+                    'A student in this list was just added to another project. Please try again.'
                 )
-            for tech_id in validated['technology_ids']:
-                ProjectTechnology.objects.create(project=project, technology_id=tech_id)
-        except IntegrityError:
-            # MySQL UNIQUE(student_id) fired: someone joined another project at the same moment
-            raise serializers.ValidationError(
-                'A student in this list was just added to another project. Please try again.'
-            )
-        return project
 
 
 # ---------- Notifications (for supervisors) ----------

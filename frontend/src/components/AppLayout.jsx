@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react'
 import { Link, Outlet, useLocation, useNavigate } from 'react-router-dom'
 import api from '../api'
 import { useAuth } from '../AuthContext'
-import { buildUpdates, countNew, loadStudentData } from '../studentUpdates'
+import { buildUpdates, countNew, loadStudentData, loadStudentNotes } from '../studentUpdates'
 import Sidebar from './Sidebar'
 import { initials } from '../initials'
 
@@ -14,13 +14,14 @@ export default function AppLayout() {
   const location = useLocation()
   const [open, setOpen] = useState(() => window.innerWidth >= WIDE)
   const [unread, setUnread] = useState(0)
+  const [announceUnread, setAnnounceUnread] = useState(0)
 
   // on a phone, close the menu after choosing a page
   useEffect(() => {
     if (window.innerWidth < WIDE) setOpen(false)
   }, [location.pathname])
 
-  // unread count for the bell: supervisors = new submissions, students = new marks
+  // unread count for the bell: supervisors = new submissions, students = new marks + messages
   useEffect(() => {
     if (user.role === 'admin') return
     const load = () => {
@@ -29,7 +30,11 @@ export default function AppLayout() {
           .then((res) => setUnread(res.data.length))
           .catch(() => {})
       } else {
-        loadStudentData().then(({ progress }) => setUnread(countNew(buildUpdates(progress, user))))
+        Promise.all([loadStudentData(), loadStudentNotes()]).then(([{ progress }, notes]) => {
+          const fresh = notes.filter((n) => !n.is_read)
+          setUnread(countNew(buildUpdates(progress, user)) + fresh.length)
+          setAnnounceUnread(fresh.filter((n) => n.kind === 'ANNOUNCEMENT').length)
+        })
       }
     }
     load()
@@ -44,7 +49,7 @@ export default function AppLayout() {
 
   return (
     <div className={open ? 'app sidebar-open' : 'app'}>
-      <Sidebar open={open} unread={unread} onLogout={handleLogout} />
+      <Sidebar open={open} unread={unread} announceUnread={announceUnread} onLogout={handleLogout} />
       {open && <div className="overlay" onClick={() => setOpen(false)} />}
 
       <div className="main">

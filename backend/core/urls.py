@@ -2,6 +2,11 @@ from django.urls import include, path
 from rest_framework.routers import SimpleRouter
 from rest_framework_simplejwt.views import TokenRefreshView
 
+from .announcements import (
+    AnnouncementDetailView, AnnouncementFileView, AnnouncementListCreateView,
+    AnnouncementReadView, AnnouncementTargetsView, MySupervisorsView,
+    StudentNotificationListView, StudentNotificationReadAllView,
+)
 from .views import (
     CourseListView, DocumentDeleteView, DocumentFileView, LoginView, MeView,
     MilestoneDetailView, MilestoneSubmissionsView, MostAccessedView, MyProjectView,
@@ -41,6 +46,14 @@ urlpatterns = [
     path('structure/', StructureView.as_view(), name='structure'),
     path('search/quick/', QuickSearchView.as_view(), name='search-quick'),
     path('search/suggest/', SearchSuggestView.as_view(), name='search-suggest'),
+    path('announcements/', AnnouncementListCreateView.as_view(), name='announcements'),
+    path('announcements/targets/', AnnouncementTargetsView.as_view(), name='announcement-targets'),
+    path('announcements/<int:pk>/', AnnouncementDetailView.as_view(), name='announcement-detail'),
+    path('announcements/<int:pk>/file/', AnnouncementFileView.as_view(), name='announcement-file'),
+    path('announcements/<int:pk>/read/', AnnouncementReadView.as_view(), name='announcement-read'),
+    path('my-supervisors/', MySupervisorsView.as_view(), name='my-supervisors'),
+    path('student/notifications/', StudentNotificationListView.as_view(), name='student-notifications'),
+    path('student/notifications/read-all/', StudentNotificationReadAllView.as_view(), name='student-notifications-read'),
     path('notifications/', NotificationListView.as_view(), name='notifications'),
     path('notifications/<int:pk>/read/', NotificationReadView.as_view(), name='notification-read'),
     path('', include(router.urls)),

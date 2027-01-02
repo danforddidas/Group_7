@@ -1,89 +1,49 @@
 import { useEffect, useState } from 'react'
-import { Link } from 'react-router-dom'
 import api, { errorLines } from '../api'
 
 export default function Notifications() {
-  const [notifications, setNotifications] = useState(null)
+  const [items, setItems] = useState([])
+  const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
-  const [marking, setMarking] = useState(null)
 
   useEffect(() => {
     api.get('/notifications/')
-      .then((response) => setNotifications(response.data))
+      .then((res) => setItems(res.data))
       .catch((err) => setError(errorLines(err).join(' ')))
+      .finally(() => setLoading(false))
   }, [])
 
-  async function markAsRead(notification) {
-    if (notification.is_read) return
-
-    setMarking(notification.notification_id)
-    setError('')
-
+  async function markRead(id) {
     try {
-      await api.post(`/notifications/${notification.notification_id}/read/`)
-      setNotifications((current) =>
-        current.map((item) =>
-          item.notification_id === notification.notification_id
-            ? { ...item, is_read: true }
-            : item
-        )
-      )
+      await api.post(`/notifications/${id}/read/`)
+      setItems((list) => list.map((n) => (n.notification_id === id ? { ...n, is_read: true } : n)))
       window.dispatchEvent(new Event('notifications-changed'))
     } catch (err) {
       setError(errorLines(err).join(' '))
-    } finally {
-      setMarking(null)
     }
   }
 
   return (
-    <div>
-      <h2 className="page-title">Notifications</h2>
-
+    <div className="card">
+      <h2>Notifications</h2>
+      {loading && <p className="muted">Loading...</p>}
       {error && <p className="error">{error}</p>}
-      {!notifications && !error && <p className="muted">Loading...</p>}
-
-      {notifications && notifications.length === 0 && (
-        <div className="card">You have no notifications.</div>
-      )}
-
-      {notifications && notifications.length > 0 && (
-        <div className="card">
-          {notifications.map((notification) => (
-            <div
-              key={notification.notification_id}
-              className={notification.is_read ? 'notification' : 'notification unread'}
-            >
-              <div>
-                <p>{notification.message}</p>
-
-                {notification.project && (
-                  <Link to={`/projects/${notification.project}`}>
-                    {notification.project_title}
-                  </Link>
-                )}
-
-                <small className="muted">
-                  {new Date(notification.created_at).toLocaleString()}
-                </small>
-              </div>
-
-              {!notification.is_read && (
-                <button
-                  type="button"
-                  className="btn"
-                  disabled={marking === notification.notification_id}
-                  onClick={() => markAsRead(notification)}
-                >
-                  {marking === notification.notification_id
-                    ? 'Marking...'
-                    : 'Mark as read'}
-                </button>
-              )}
+      {!loading && !error && items.length === 0 && <p className="muted">No notifications yet.</p>}
+      <ul className="notes">
+        {items.map((n) => (
+          <li key={n.notification_id} className={n.is_read ? 'note' : 'note unread'}>
+            <div>{n.message}</div>
+            <div className="muted">
+              {n.project_title ? `${n.project_title} \u00b7 ` : ''}{new Date(n.created_at).toLocaleString()}
             </div>
-          ))}
-        </div>
-      )}
+            {!n.is_read && (
+              <button type="button" className="small" onClick={() => markRead(n.notification_id)}>
+                Mark as read
+              </button>
+            )}
+          </li>
+        ))}
+      </ul>
     </div>
   )
 }

@@ -24,8 +24,8 @@ export default function Projects() {
     api.get('/structure/').then((r) => setStructure(r.data)).catch(() => {})
   }, [])
 
-  const courses = useMemo(
-    () => structure.flatMap((s) => s.departments.flatMap((d) => d.programmes.flatMap((p) => p.courses))),
+    const programmes = useMemo(
+    () => structure.flatMap((s) => s.departments.flatMap((d) => d.programmes)),
     [structure]
   )
 
@@ -65,9 +65,9 @@ export default function Projects() {
             <option value="">All technologies</option>
             {technologies.map((t) => (<option key={t.technology_id} value={t.name}>{t.name}</option>))}
           </select>
-          <select value={params.get('course') || ''} onChange={(e) => setParam('course', e.target.value)}>
-            <option value="">All courses</option>
-            {courses.map((c) => (<option key={c.course_id} value={c.course_id}>{c.code} {c.title}</option>))}
+                    <select value={params.get('programme') || ''} onChange={(e) => setParam('programme', e.target.value)}>
+            <option value="">All programmes</option>
+            {programmes.map((p) => (<option key={p.programme_id} value={p.programme_id}>{p.name}</option>))}
           </select>
           <select value={params.get('supervisor') || ''} onChange={(e) => setParam('supervisor', e.target.value)}>
             <option value="">All supervisors</option>

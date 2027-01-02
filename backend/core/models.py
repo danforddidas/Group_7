@@ -2,7 +2,7 @@ from django.contrib.auth.base_user import AbstractBaseUser, BaseUserManager
 from django.db import models
 from django.utils import timezone
 
-# All tables already exist in MySQL (created by 01_schema_and_trigger.sql).
+# All tables already exist in MySQL (created by the database script).
 # managed = False tells Django: use these tables, never create or change them.
 
 
@@ -156,13 +156,14 @@ class Supervisor(models.Model):
 # ---------------- Projects ----------------
 class Project(models.Model):
     project_id = models.AutoField(primary_key=True)
-    title = models.CharField(max_length=200)
+    title = models.CharField(max_length=200, unique=True)
     area = models.CharField(max_length=100)
     academic_year = models.CharField(max_length=9)
     status = models.CharField(max_length=20, default='Ongoing')
-    course = models.ForeignKey(Course, models.DO_NOTHING, db_column='course_id',
-                               related_name='projects')
+    programme = models.ForeignKey(Programme, models.DO_NOTHING, db_column='programme_id',
+                                  related_name='projects')
     is_group = models.BooleanField(default=False)
+    group_no = models.CharField(max_length=20, unique=True, null=True, blank=True)
     created_at = models.DateTimeField(default=timezone.now)
 
     class Meta:
@@ -181,6 +182,7 @@ class ProjectMember(models.Model):
     student = models.OneToOneField(Student, models.DO_NOTHING, db_column='student_id',
                                    related_name='membership')
     is_leader = models.BooleanField(default=False)
+    added_at = models.DateTimeField(default=timezone.now)
 
     class Meta:
         managed = False
@@ -304,7 +306,7 @@ class Notification(models.Model):
     supervisor = models.ForeignKey(Supervisor, models.DO_NOTHING, db_column='supervisor_id',
                                    related_name='notifications')
     project = models.ForeignKey(Project, models.DO_NOTHING, db_column='project_id',
-                                related_name='notifications')
+                                null=True, blank=True, related_name='notifications')
     message = models.CharField(max_length=255)
     is_read = models.BooleanField(default=False)
     created_at = models.DateTimeField(default=timezone.now)
@@ -312,3 +314,84 @@ class Notification(models.Model):
     class Meta:
         managed = False
         db_table = 'notification'
+
+
+# ---------------- Announcements and student notifications ----------------
+class Announcement(models.Model):
+    announcement_id = models.AutoField(primary_key=True)
+    supervisor = models.ForeignKey(Supervisor, models.DO_NOTHING, db_column='supervisor_id',
+                                   null=True, blank=True, related_name='announcements')
+    admin = models.ForeignKey('User', models.DO_NOTHING, db_column='admin_id',
+                              null=True, blank=True, related_name='admin_announcements')
+    title = models.CharField(max_length=200)
+    message = models.TextField()
+    file_path = models.CharField(max_length=255, blank=True, null=True)
+    meeting_at = models.DateTimeField(blank=True, null=True)
+    created_at = models.DateTimeField(default=timezone.now)
+
+    class Meta:
+        managed = False
+        db_table = 'announcement'
+
+    def __str__(self):
+        return self.title
+
+
+class AnnouncementTarget(models.Model):
+    id = models.AutoField(primary_key=True)
+    announcement = models.ForeignKey(Announcement, models.DO_NOTHING, db_column='announcement_id',
+                                     related_name='targets')
+    project = models.ForeignKey(Project, models.DO_NOTHING, db_column='project_id',
+                                related_name='announcement_targets')
+
+    class Meta:
+        managed = False
+        db_table = 'announcement_target'
+
+
+class StudentNotification(models.Model):
+    notification_id = models.AutoField(primary_key=True)
+    student = models.ForeignKey(Student, models.DO_NOTHING, db_column='student_id',
+                                related_name='notifications')
+    project = models.ForeignKey(Project, models.DO_NOTHING, db_column='project_id',
+                                null=True, blank=True, related_name='student_notifications')
+    announcement = models.ForeignKey(Announcement, models.DO_NOTHING, db_column='announcement_id',
+                                     null=True, blank=True, related_name='student_notifications')
+    kind = models.CharField(max_length=20)          # ADDED, ANNOUNCEMENT or ASSIGNED
+    message = models.CharField(max_length=600)
+    is_read = models.BooleanField(default=False)
+    created_at = models.DateTimeField(default=timezone.now)
+
+    class Meta:
+        managed = False
+        db_table = 'student_notification'
+
+
+# ---------------- Automatic supervisor assignment ----------------
+class StudentSupervisor(models.Model):
+    id = models.AutoField(primary_key=True)
+    student = models.ForeignKey(Student, models.DO_NOTHING, db_column='student_id',
+                                related_name='supervisor_links')
+    supervisor = models.ForeignKey(Supervisor, models.DO_NOTHING, db_column='supervisor_id',
+                                   related_name='student_links')
+    assigned_at = models.DateTimeField(default=timezone.now)
+
+    class Meta:
+        managed = False
+        db_table = 'student_supervisor'
+
+
+class AnnouncementRecipient(models.Model):
+    id = models.AutoField(primary_key=True)
+    announcement = models.ForeignKey(Announcement, models.DO_NOTHING, db_column='announcement_id',
+                                     related_name='recipients')
+    user = models.ForeignKey('User', models.DO_NOTHING, db_column='user_id',
+                             related_name='announcement_receipts')
+
+    class Meta:
+        managed = False
+        db_table = 'announcement_recipient'
+
+
+# the signals (auto-assign on registration) are connected here
+from . import signals  # noqa: E402,F401

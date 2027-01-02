@@ -1,6 +1,6 @@
 
 import { useState } from 'react'
-import { useNavigate } from 'react-router-dom'
+import { Link } from 'react-router-dom'
 import api from '../api'
 
 export default function QuickSearch() {
@@ -9,8 +9,7 @@ export default function QuickSearch() {
   const [results, setResults] = useState([])
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState('')
-
-  const navigate = useNavigate()
+  const [searchedQuery, setSearchedQuery] = useState('')
 
   async function handleSearch(e) {
     e.preventDefault()
@@ -19,10 +18,15 @@ export default function QuickSearch() {
       setError('Please enter something to search.')
       return
     }
+    if (query.trim().length < 2) {
+      setError('Enter at least 2 characters to search.')
+      return
+    }
 
     setLoading(true)
     setError('')
     setResults([])
+    setSearchedQuery(query.trim())
 
     try {
       const response = await api.get('/search/quick/', {
@@ -72,14 +76,15 @@ export default function QuickSearch() {
 
           <button
             type="button"
-            className={`chip ${searchBy === 'course' ? 'active' : ''}`}
-            onClick={() => setSearchBy('course')}
+            className={`chip ${searchBy === 'programme' ? 'active' : ''}`}
+            onClick={() => setSearchBy('programme')}
           >
-            Course
+            Programme
           </button>
         </div>
 
         <input
+          aria-label="Search previous projects"
           type="search"
           value={query}
           onChange={(e) => setQuery(e.target.value)}
@@ -95,18 +100,24 @@ export default function QuickSearch() {
 
       {results.length > 0 && (
         <ul className="results">
-          {results.map((project, index) => (
-            <li key={project.id || index}>
-              <strong>{project.title}</strong>
+          {results.map((project) => (
+            <li key={project.project_id}>
+              <strong>
+                <Link to={`/projects/${project.project_id}`}>{project.title}</Link>
+              </strong>
               <p className="muted">
-                {project.abstract || project.description || ''}
+                  {[project.area, project.academic_year, project.programme]
+                    .filter(Boolean).join(' · ')}
               </p>
+              {project.technologies?.length > 0 && (
+                <p className="muted">{project.technologies.join(' · ')}</p>
+              )}
             </li>
           ))}
         </ul>
       )}
 
-      {!loading && !error && query && results.length === 0 && (
+      {!loading && !error && searchedQuery === query.trim() && results.length === 0 && (
         <p className="muted">No matching projects found.</p>
       )}
     </div>
